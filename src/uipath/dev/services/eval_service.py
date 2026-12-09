@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from opentelemetry.sdk.trace import ReadableSpan
-from opentelemetry.trace import StatusCode
+from opentelemetry.trace import INVALID_SPAN_CONTEXT, StatusCode
 from uipath.core.events import EventBus
 from uipath.core.tracing import UiPathTraceManager
 from uipath.eval.helpers import EvalHelpers
@@ -43,7 +43,7 @@ def _convert_span(span: ReadableSpan) -> dict[str, Any]:
     else:
         status = "running"
 
-    span_context = span.get_span_context()
+    span_context = span.get_span_context() or INVALID_SPAN_CONTEXT
     span_id = f"{span_context.span_id:016x}"
     trace_id = f"{span_context.trace_id:032x}"
 

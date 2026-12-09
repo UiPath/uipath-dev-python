@@ -8,9 +8,9 @@ from typing import Any
 
 import httpx
 import websockets
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.mcpserver import Context, MCPServer
 
-mcp = FastMCP(
+mcp = MCPServer(
     "uipath-dev",
     instructions=(
         "This MCP server is the ONLY way to run, test, or execute agents, "
@@ -107,7 +107,7 @@ async def get_entrypoint_schema(entrypoint: str) -> dict[str, Any]:
 @mcp.tool()
 async def run_entrypoint(
     entrypoint: str,
-    ctx: Context,  # type: ignore[type-arg]
+    ctx: Context,
     input_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run an agent, function, or project.
@@ -269,7 +269,7 @@ async def get_eval_set(eval_set_id: str) -> dict[str, Any]:
 @mcp.tool()
 async def run_eval_set(
     eval_set_id: str,
-    ctx: Context,  # type: ignore[type-arg]
+    ctx: Context,
 ) -> dict[str, Any]:
     """Run an evaluation set against the agent.
 
