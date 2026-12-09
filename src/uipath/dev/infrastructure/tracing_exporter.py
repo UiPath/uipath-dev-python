@@ -7,7 +7,7 @@ from typing import Callable, Sequence
 from opentelemetry import trace
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
-from opentelemetry.trace import StatusCode
+from opentelemetry.trace import INVALID_SPAN_CONTEXT, StatusCode
 
 from uipath.dev.models.data import LogData, TraceData
 
@@ -56,7 +56,7 @@ class RunContextExporter(SpanExporter):
             status = "running"
 
         # Extract span context information
-        span_context = span.get_span_context()
+        span_context = span.get_span_context() or INVALID_SPAN_CONTEXT
 
         # Convert span IDs to string format (they're usually int64)
         span_id = f"{span_context.span_id:016x}"  # 16-char hex string
