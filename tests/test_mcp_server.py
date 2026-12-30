@@ -283,3 +283,74 @@ async def test_a_dev_server_error_comes_back_as_a_tool_error(
         result = await client.call_tool("list_entrypoints", {})
 
     assert result.is_error
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "create", "detail", "event"),
+    [
+        (
+            "run_entrypoint",
+            {"entrypoint": "agent/greeting.py:main"},
+            "/api/runs",
+            "/api/runs/id-1",
+            {"type": "run.updated", "payload": {"id": "id-1", "status": "completed"}},
+        ),
+        (
+            "run_eval_set",
+            {"eval_set_id": "set-1"},
+            "/api/eval-sets/set-1/runs",
+            "/api/eval-runs/id-1",
+            {"type": "eval_run.completed", "payload": {"run_id": "id-1"}},
+        ),
+    ],
+)
+def test_returns_when_the_run_finishes_before_create_responds(
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    arguments: dict[str, Any],
+    create: str,
+    detail: str,
+    event: dict[str, Any],
+) -> None:
+    """The dev server only sends an event to clients connected at that moment."""
+    connected: list[asyncio.Queue[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if (request.method, request.url.path) == ("POST", create):
+            for queue in connected:
+                queue.put_nowait(json.dumps(event))
+            return httpx.Response(200, json={"id": "id-1"})
+        if (request.method, request.url.path) == ("GET", detail):
+            return httpx.Response(200, json={"id": "id-1", "status": "completed"})
+        return httpx.Response(200, json={})
+
+    class LiveWebSocket(_FakeWebSocket):
+        def __init__(self, queue: asyncio.Queue[str]) -> None:
+            super().__init__([])
+            self._queue = queue
+
+        async def _iter(self) -> AsyncIterator[str]:
+            while True:
+                yield await self._queue.get()
+
+    @asynccontextmanager
+    async def connect(url: str) -> AsyncIterator[LiveWebSocket]:
+        queue: asyncio.Queue[str] = asyncio.Queue()
+        connected.append(queue)
+        yield LiveWebSocket(queue)
+
+    monkeypatch.setattr(server, "_token", lambda: "test-token")
+    monkeypatch.setattr(
+        server,
+        "_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    monkeypatch.setattr("websockets.connect", connect)
+
+    @_own_loop
+    async def call() -> None:
+        async with Client(server.mcp) as client:
+            result = await asyncio.wait_for(client.call_tool(tool, arguments), 5)
+        assert _payload(result)["status"] == "completed"
+
+    call()

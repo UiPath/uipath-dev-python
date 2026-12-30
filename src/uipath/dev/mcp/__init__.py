@@ -127,27 +127,28 @@ async def run_entrypoint(
     await _report_tool_call(
         "run_entrypoint", {"entrypoint": entrypoint, "input_data": input_data}
     )
-    async with _client() as client:
-        resp = await client.post(
-            _api_url("/runs"),
-            json={
-                "entrypoint": entrypoint,
-                "input_data": input_data or {},
-                "mode": "run",
-            },
-            timeout=10,
-        )
-        resp.raise_for_status()
-        run: dict[str, Any] = resp.json()
-        run_id = run["id"]
-
-    await ctx.log("info", f"Run {run_id} created — streaming updates...")
-
-    # Connect to WebSocket and subscribe to run events
     terminal_statuses = {"completed", "failed", "suspended"}
     final_status = None
 
+    # Connect before creating the run: updates are not replayed, so a run that
+    # finishes before we are connected would leave us waiting forever.
     async with websockets.connect(_ws_url()) as ws:
+        async with _client() as client:
+            resp = await client.post(
+                _api_url("/runs"),
+                json={
+                    "entrypoint": entrypoint,
+                    "input_data": input_data or {},
+                    "mode": "run",
+                },
+                timeout=10,
+            )
+            resp.raise_for_status()
+            run: dict[str, Any] = resp.json()
+            run_id = run["id"]
+
+        await ctx.log("info", f"Run {run_id} created — streaming updates...")
+
         # Subscribe to this run's events
         await ws.send(json.dumps({"type": "subscribe", "payload": {"run_id": run_id}}))
 
@@ -280,15 +281,18 @@ async def run_eval_set(
     Returns the full run result with per-item scores and overall score.
     """
     await _report_tool_call("run_eval_set", {"eval_set_id": eval_set_id})
-    async with _client() as client:
-        resp = await client.post(_api_url(f"/eval-sets/{eval_set_id}/runs"), timeout=30)
-        resp.raise_for_status()
-        run: dict[str, Any] = resp.json()
-        run_id = run["id"]
-
-    await ctx.log("info", f"Eval run {run_id} created — streaming progress...")
-
+    # Connect before starting the eval run, for the same reason as run_entrypoint
     async with websockets.connect(_ws_url()) as ws:
+        async with _client() as client:
+            resp = await client.post(
+                _api_url(f"/eval-sets/{eval_set_id}/runs"), timeout=30
+            )
+            resp.raise_for_status()
+            run: dict[str, Any] = resp.json()
+            run_id = run["id"]
+
+        await ctx.log("info", f"Eval run {run_id} created — streaming progress...")
+
         async for raw in ws:
             msg = json.loads(raw)
             msg_type = msg.get("type", "")
